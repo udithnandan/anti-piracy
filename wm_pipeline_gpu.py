@@ -110,7 +110,7 @@ def extract_audio_ffmpeg(input_vid, out_wav):
 def reassemble_video_ffmpeg(frames_dir, audio_file, out_video, fps=25, crf=18):
     # frames_dir should contain frame_%05d.jpg
     frames_pattern = os.path.join(frames_dir, "frame_%05d.jpg")
-    if os.path.exists(audio_file):
+    if audio_file is not None and os.path.exists(audio_file):
         cmd = f'ffmpeg -y -framerate {fps} -i "{frames_pattern}" -i "{audio_file}" -c:v libx264 -preset medium -crf {crf} -c:a aac -b:a 192k -shortest "{out_video}"'
     else:
         cmd = f'ffmpeg -y -framerate {fps} -i "{frames_pattern}" -c:v libx264 -preset medium -crf {crf} "{out_video}"'
@@ -177,15 +177,15 @@ def select_textured_positions(gray_np, max_blocks):
     # receives numpy gray image
     h, w = gray_np.shape
     h8, w8 = h - (h % BLOCK_SIZE), w - (w % BLOCK_SIZE)
-    variances = []
-    positions = []
-    for by in range(0, h8, BLOCK_SIZE):
-        for bx in range(0, w8, BLOCK_SIZE):
-            blk = gray_np[by:by+BLOCK_SIZE, bx:bx+BLOCK_SIZE].astype(np.float32)
-            variances.append(np.var(blk))
-    if len(variances) == 0:
+    if h8 == 0 or w8 == 0:
         return [], h8, w8
-    idx_sorted = np.argsort(-np.array(variances))
+
+    # Vectorized block variance calculation for performance
+    blocks = gray_np[:h8, :w8].reshape(h8 // BLOCK_SIZE, BLOCK_SIZE, w8 // BLOCK_SIZE, BLOCK_SIZE)
+    blocks = blocks.swapaxes(1, 2)
+    variances = np.var(blocks, axis=(2, 3), dtype=np.float32).flatten()
+
+    idx_sorted = np.argsort(-variances)
     return idx_sorted[:min(max_blocks, len(idx_sorted))].tolist(), h8, w8
 
 
@@ -463,11 +463,11 @@ def audio_extract_echo(y, sr, delay_ms=AUDIO_ECHO_DELAY_MS, max_chars=64, debug=
         if len(orig) == 0 or len(delayed) == 0:
             break
         L = min(len(orig), len(delayed))
-if L < 50:
-    break  # too short to be meaningful
-corr = np.dot(orig[:L], delayed[:L]) / (
-    np.linalg.norm(orig[:L]) * np.linalg.norm(delayed[:L]) + 1e-9
-)
+        if L < 50:
+            break  # too short to be meaningful
+        corr = np.dot(orig[:L], delayed[:L]) / (
+            np.linalg.norm(orig[:L]) * np.linalg.norm(delayed[:L]) + 1e-9
+        )
 
         bits.append("1" if corr > 0.02 else "0")
     chs = []

@@ -56,12 +56,15 @@ def seeded_positions(secret: str, frame_index: int, total_blocks: int, count: in
 def select_textured_positions(gray_frame, max_blocks):
     h, w = gray_frame.shape
     h8, w8 = h - (h % 8), w - (w % 8)
-    variances = []
-    for by in range(0, h8, 8):
-        for bx in range(0, w8, 8):
-            blk = gray_frame[by:by+8, bx:bx+8].astype(np.float32)
-            variances.append(np.var(blk))
-    idx_sorted = np.argsort(-np.array(variances))
+    if h8 == 0 or w8 == 0:
+        return [], h8, w8
+
+    # Vectorized block variance calculation for performance
+    blocks = gray_frame[:h8, :w8].reshape(h8 // 8, 8, w8 // 8, 8)
+    blocks = blocks.swapaxes(1, 2)
+    variances = np.var(blocks, axis=(2, 3), dtype=np.float32).flatten()
+
+    idx_sorted = np.argsort(-variances)
     return idx_sorted[:min(max_blocks, len(idx_sorted))].tolist(), h8, w8
 
 def embed_bit_in_block(block, bit, strength=EMBED_STRENGTH, margin=EMBED_MARGIN):
